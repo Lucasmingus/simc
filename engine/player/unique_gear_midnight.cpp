@@ -5162,6 +5162,71 @@ void experimental_azerite_infuser( special_effect_t& effect )
   effect.execute_action = create_proc_action<unstable_infusion_proxy_t>( "unstable_infusion_proxy", effect, buffs, available_ratings );
   effect.disable_buff();
 }
+
+// Oblivion's Severed Claw
+// 1319843 Driver
+//  e1: damage
+//  e2: mastery
+//  e3: single target damage bonus
+// 1324592 Abyssal Crush (aoe dmg)
+// 1324601 Abyssal Might (mastery buff)
+void oblivions_severed_claw( special_effect_t& effect )
+{
+  struct abyssal_crush_t : public generic_proc_t
+  {
+    buff_t* abyssal_might;
+    cooldown_t* shared_trinket_cd;
+    timespan_t shared_trinket_cd_duration;
+    double single_target_mult;
+
+    abyssal_crush_t( const special_effect_t& e, buff_t* buff )
+      : generic_proc_t( e, "abyssal_crush", 1324592 ),
+        abyssal_might( buff ),
+        shared_trinket_cd( e.player->get_cooldown( "item_cd_" + util::to_string( buff->data().category() ) ) ),
+        shared_trinket_cd_duration( buff->data().category_cooldown() ),
+        single_target_mult( e.driver()->effectN( 3 ).percent() )
+    {
+      base_dd_min = base_dd_max = e.driver()->effectN( 1 ).average( e );
+      aoe = -1;
+    }
+
+    // BUG: the tooltip says single target damage increases by 300% (x4), but in game a single target hit
+    // deals 3x damage, i.e. e3 acts as a multiplier rather than a bonus.
+    double composite_aoe_multiplier( const action_state_t* s ) const override
+    {
+      double m = generic_proc_t::composite_aoe_multiplier( s );
+
+      if ( s->n_targets == 1 )
+        m *= single_target_mult;
+
+      return m;
+    }
+
+    void execute() override
+    {
+      generic_proc_t::execute();
+
+      if ( num_targets_hit == 1 )
+      {
+        abyssal_might->trigger();
+
+        // Abyssal Might shares the on-use trinket category, so gaining it puts on-use trinkets on the shared cooldown
+        if ( shared_trinket_cd->remains() < shared_trinket_cd_duration )
+          shared_trinket_cd->start( shared_trinket_cd_duration );
+      }
+    }
+  };
+
+  // BUG: spell data has a 90s cooldown, but in game the buff is applied or refreshed on every single target proc,
+  // several times within 10s.
+  auto buff = create_buff<stat_buff_t>( effect.player, effect.player->find_spell( 1324601 ) )
+                  ->set_stat_from_effect_type( A_MOD_RATING, effect.driver()->effectN( 2 ).average( effect ) )
+                  ->set_cooldown( 0_ms );
+
+  effect.execute_action = create_proc_action<abyssal_crush_t>( "abyssal_crush", effect, buff );
+
+  new dbc_proc_callback_t( effect.player, effect );
+}
 }  // namespace trinkets
 
 namespace weapons
@@ -6741,6 +6806,7 @@ void register_special_effects()
   register_special_effect( 1310446, DISABLED_EFFECT );  // twisted horror's tendril new target driver
   set_min_version( "12.2.0" );
   register_special_effect( 1319397, trinkets::experimental_azerite_infuser );
+  register_special_effect( 1319843, trinkets::oblivions_severed_claw );
   reset_version_check();
   // Weapons
   register_special_effect( { 1253357, 1253359 }, weapons::torments_duality );  // umbral sabre & radiant foil
