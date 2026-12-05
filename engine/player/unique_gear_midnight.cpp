@@ -5187,6 +5187,8 @@ void oblivions_severed_claw( special_effect_t& effect )
         single_target_mult( e.driver()->effectN( 3 ).percent() )
     {
       base_dd_min = base_dd_max = e.driver()->effectN( 1 ).average( e );
+      // the tooltip has no $rolemult, but in game tank and healer specs deal 66% damage
+      base_multiplier *= role_mult( e.player );
       aoe = -1;
     }
 
